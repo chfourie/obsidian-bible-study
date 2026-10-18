@@ -67,6 +67,7 @@ describe('suggestReference — option tokens', () => {
       'inline',
       'block',
       'anchor',
+      'local',
       'nkjv',
       'web',
       'kjv',
@@ -75,6 +76,7 @@ describe('suggestReference — option tokens', () => {
       'inline',
       'block',
       'anchor',
+      'local',
       'nkjv',
       'web',
       'kjv',
@@ -94,11 +96,12 @@ describe('suggestReference — option tokens', () => {
   it('omits option kinds that are already present', () => {
     expect(labels('John 15:4 block ')).toEqual([
       'anchor',
+      'local',
       'nkjv',
       'web',
       'kjv',
     ])
-    expect(labels('John 15:4 nkjv ')).toEqual(['inline', 'block', 'anchor'])
+    expect(labels('John 15:4 nkjv ')).toEqual(['inline', 'block', 'anchor', 'local'])
   })
 
   it('offers no cue token for any cue family prefix', () => {
@@ -109,6 +112,7 @@ describe('suggestReference — option tokens', () => {
       'inline',
       'block',
       'anchor',
+      'local',
       'nkjv',
       'web',
       'kjv',
@@ -116,7 +120,7 @@ describe('suggestReference — option tokens', () => {
   })
 
   it('suggests no translations when none are known', () => {
-    expect(labels('John 15:4 ', {})).toEqual(['inline', 'block', 'anchor'])
+    expect(labels('John 15:4 ', {})).toEqual(['inline', 'block', 'anchor', 'local'])
   })
 })
 
@@ -138,17 +142,23 @@ describe('suggestReference — anchor option', () => {
     expect(labels('John 15:4 anchor ')).toEqual([
       'inline',
       'block',
+      'local',
       'nkjv',
       'web',
       'kjv',
     ])
-    expect(labels('John 15:4 ANCHOR block ')).toEqual(['nkjv', 'web', 'kjv'])
+    expect(labels('John 15:4 ANCHOR block ')).toEqual([
+      'local',
+      'nkjv',
+      'web',
+      'kjv',
+    ])
   })
 
   it('offers the anchor keyword on a Book reference too', () => {
     installHumilityBook()
     try {
-      expect(labels('Humility 1:6 ')).toEqual(['inline', 'block', 'anchor'])
+      expect(labels('Humility 1:6 ')).toEqual(['inline', 'block', 'anchor', 'local'])
     } finally {
       uninstallHumilityBook()
     }
@@ -159,6 +169,24 @@ describe('suggestReference — anchor option', () => {
     expect(labels(':5 an')).toEqual([])
     expect(labels('15:2 ')).not.toContain('anchor')
     expect(labels(':5, :7 ')).not.toContain('anchor')
+  })
+})
+
+describe('suggestReference — local option', () => {
+  it('offers the local keyword after a full or a relative spec', () => {
+    expect(labels('John 15:4 ')).toContain('local')
+    expect(labels(':5 ')).toContain('local')
+  })
+
+  it('filters the local keyword and replaces only the partial token', () => {
+    expect(suggestReference('John 15:4 LO', options)).toEqual([
+      { label: 'local', insert: 'local', replaceFrom: 10 },
+    ])
+  })
+
+  it('omits the local keyword once the reference already carries it', () => {
+    expect(labels('John 15:4 Local ')).not.toContain('local')
+    expect(labels(':5 local ')).not.toContain('local')
   })
 })
 
@@ -195,7 +223,7 @@ describe('suggestReference — installed books', () => {
   })
 
   it('offers display keywords but never translations on a book reference', () => {
-    expect(labels('Humility 1:6 ')).toEqual(['inline', 'block', 'anchor'])
+    expect(labels('Humility 1:6 ')).toEqual(['inline', 'block', 'anchor', 'local'])
   })
 
   it('leaves scripture without section suggestions', () => {
@@ -204,19 +232,21 @@ describe('suggestReference — installed books', () => {
 })
 
 describe('suggestReference — relative spec', () => {
+  const RELATIVE_OPTIONS = ['inline', 'block', 'local', 'nkjv', 'web', 'kjv']
+
   it('offers display keywords and translations after a relative spec', () => {
-    expect(labels(':5 ')).toEqual(['inline', 'block', 'nkjv', 'web', 'kjv'])
-    expect(labels('15:2 ')).toEqual(['inline', 'block', 'nkjv', 'web', 'kjv'])
-    expect(labels(':5-:7 ')).toEqual(['inline', 'block', 'nkjv', 'web', 'kjv'])
+    expect(labels(':5 ')).toEqual(RELATIVE_OPTIONS)
+    expect(labels('15:2 ')).toEqual(RELATIVE_OPTIONS)
+    expect(labels(':5-:7 ')).toEqual(RELATIVE_OPTIONS)
   })
 
   it('carries the option suggestions past a comma-separated spec', () => {
-    expect(labels(':5, :7 ')).toEqual(['inline', 'block', 'nkjv', 'web', 'kjv'])
+    expect(labels(':5, :7 ')).toEqual(RELATIVE_OPTIONS)
   })
 
   it('omits option kinds already present on the relative reference', () => {
-    expect(labels(':5 block ')).toEqual(['nkjv', 'web', 'kjv'])
-    expect(labels(':5 kjv ')).toEqual(['inline', 'block'])
+    expect(labels(':5 block ')).toEqual(['local', 'nkjv', 'web', 'kjv'])
+    expect(labels(':5 kjv ')).toEqual(['inline', 'block', 'local'])
   })
 
   it('replaces only the partial option token', () => {

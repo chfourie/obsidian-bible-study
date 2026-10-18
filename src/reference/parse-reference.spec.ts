@@ -19,6 +19,7 @@ describe('parseReference — single verse', () => {
       translation: null,
       display: null,
       pinnedAnchor: false,
+      local: false,
       invalidTokens: [],
       highlights: [],
       underlines: [],
@@ -372,6 +373,45 @@ describe('parseReference — anchor option', () => {
   it('never pins an invalid reference', () => {
     expect(parseReference('John 99 anchor', options)).toBeNull()
     expect(parseReference('Johnny 15 anchor', options)).toBeNull()
+  })
+})
+
+describe('parseReference — local option', () => {
+  const options = { translationIds: ['nkjv'] }
+
+  it('marks a reference carrying local, leaving no invalid token', () => {
+    const parsed = parseReference('John 15:4 local', options)
+    expect(parsed?.local).toBe(true)
+    expect(parsed?.invalidTokens).toEqual([])
+  })
+
+  it('leaves a reference without local unmarked', () => {
+    expect(parseReference('John 15:4 nkjv anchor', options)?.local).toBe(false)
+  })
+
+  it('matches local case-insensitively in any position among the option tokens', () => {
+    const parsed = parseReference('John 15 LOCAL nkjv anchor block', options)
+    expect(parsed?.local).toBe(true)
+    expect(parsed?.pinnedAnchor).toBe(true)
+    expect(parsed?.translation).toBe('nkjv')
+    expect(parsed?.display).toBe('block')
+    expect(parsed?.invalidTokens).toEqual([])
+  })
+
+  it('flags a repeated local as an invalid token and stays local', () => {
+    const parsed = parseReference('John 15 local Local', options)
+    expect(parsed?.local).toBe(true)
+    expect(parsed?.invalidTokens).toEqual([
+      { text: 'Local', start: 14, end: 19 },
+    ])
+  })
+
+  it('takes local after a bare book as a whole-book reference', () => {
+    const parsed = parseReference('John local', options)
+    expect(parsed?.local).toBe(true)
+    expect(parsed?.reference.ranges).toEqual([
+      { startId: john(1, 1), endId: john(21, 25) },
+    ])
   })
 })
 

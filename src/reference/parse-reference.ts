@@ -31,6 +31,7 @@ export type ParsedReference = {
   translation: string | null
   display: DisplayMode | null
   pinnedAnchor: boolean
+  local: boolean
   invalidTokens: ReferenceToken[]
   highlights: HighlightCue[]
   underlines: UnderlineCue[]
@@ -187,6 +188,8 @@ export const DISPLAY_MODES: readonly DisplayMode[] = ['inline', 'block']
 
 export const ANCHOR_OPTION = 'anchor'
 
+export const LOCAL_OPTION = 'local'
+
 type ParsedCues = Pick<ParsedReference, 'highlights' | 'underlines' | 'excerpt'>
 
 // Each family keeps its own list; a token repeating one already kept is a
@@ -227,6 +230,7 @@ export const classifyOptionTokens = (
   let translation: string | null = null
   let display: DisplayMode | null = null
   let pinnedAnchor = false
+  let local = false
   const invalidTokens: ReferenceToken[] = []
   const cues: ParsedCues = { highlights: [], underlines: [], excerpt: [] }
   // A book has exactly one edition, pinned by its manifest — naming a
@@ -245,11 +249,20 @@ export const classifyOptionTokens = (
       translation = translationId
     } else if (lowered === ANCHOR_OPTION && pinnable && !pinnedAnchor) {
       pinnedAnchor = true
+    } else if (lowered === LOCAL_OPTION && !local) {
+      local = true
     } else if (cue === null || !addCue(cues, cue)) {
       invalidTokens.push(token)
     }
   }
-  return { translation, display, pinnedAnchor, invalidTokens, ...cues }
+  return {
+    translation,
+    display,
+    pinnedAnchor,
+    local,
+    invalidTokens,
+    ...cues,
+  }
 }
 
 export const parseReference = (

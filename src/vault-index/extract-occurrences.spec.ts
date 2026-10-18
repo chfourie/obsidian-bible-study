@@ -18,6 +18,7 @@ describe('extractOccurrences', () => {
         reference: { book: 43, ranges: [{ startId: john(15, 4), endId: john(15, 4) }] },
         source: 'body',
         translation: null,
+        local: false,
       },
     ])
   })
@@ -30,6 +31,7 @@ describe('extractOccurrences', () => {
       reference: { book: 43, ranges: [{ startId: john(15, 5), endId: john(15, 5) }] },
       source: 'body',
       translation: null,
+      local: false,
     })
   })
 
@@ -42,12 +44,14 @@ describe('extractOccurrences', () => {
         reference: { book: 43, ranges: [{ startId: john(15, 4), endId: john(15, 9) }] },
         source: 'body',
         translation: null,
+        local: false,
       },
       {
         position: content.indexOf('{:5}'),
         reference: { book: 43, ranges: [{ startId: john(15, 5), endId: john(15, 5) }] },
         source: 'body',
         translation: null,
+        local: false,
       },
     ])
   })
@@ -93,6 +97,7 @@ describe('extractOccurrences', () => {
         reference: { book: 43, ranges: [{ startId: john(15, 4), endId: john(15, 4) }] },
         source: 'body',
         translation: null,
+        local: false,
       },
     ])
   })
@@ -104,8 +109,16 @@ describe('extractOccurrences', () => {
         reference: { book: 43, ranges: [{ startId: john(15, 4), endId: john(15, 5) }] },
         source: 'body',
         translation: null,
+        local: false,
       },
     ])
+  })
+
+  it('marks a reference carrying the local option', () => {
+    const [plain, local] = extractOccurrences('{John 15:4} and {John 15:5 local}')
+
+    expect(plain.local).toBe(false)
+    expect(local.local).toBe(true)
   })
 
   it('carries the translation token when the id is known', () => {
@@ -173,6 +186,7 @@ describe('extractOccurrences', () => {
         },
         source: 'annotation-frontmatter',
         translation: null,
+        local: false,
       },
     ])
   })
@@ -190,6 +204,7 @@ describe('extractOccurrences', () => {
         reference: { book: 43, ranges: [{ startId: john(15, 4), endId: john(15, 4) }] },
         source: 'annotation-frontmatter',
         translation: null,
+        local: false,
       },
     ])
   })
@@ -246,6 +261,7 @@ describe('extractOccurrences', () => {
         reference: { book: 43, ranges: [{ startId: john(15, 4), endId: john(15, 4) }] },
         source: 'annotation-frontmatter',
         translation: null,
+        local: false,
       },
     ])
   })
@@ -301,6 +317,7 @@ describe('extractOccurrences — installed books', () => {
         },
         source: 'annotation-frontmatter',
         translation: null,
+        local: false,
       },
     ])
   })
@@ -345,6 +362,7 @@ describe('extractNote for cross-reference notes', () => {
           reference: johnRange(1, 8),
           source: 'cross-reference-frontmatter',
           translation: null,
+          local: false,
         },
         {
           position: 0,
@@ -354,6 +372,7 @@ describe('extractNote for cross-reference notes', () => {
           },
           source: 'cross-reference-frontmatter',
           translation: null,
+          local: false,
         },
       ],
       crossReference: {
@@ -387,6 +406,7 @@ describe('extractNote for cross-reference notes', () => {
           reference: johnRange(4, 4),
           source: 'body',
           translation: null,
+          local: false,
         },
       ],
       crossReference: null,
@@ -425,6 +445,7 @@ describe('extractNote for cross-reference notes', () => {
           reference: johnRange(1, 8),
           source: 'cross-reference-frontmatter',
           translation: null,
+          local: false,
         },
       ],
       crossReference: { members: [johnRange(1, 8)], summary: null, hasBody: false },

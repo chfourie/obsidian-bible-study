@@ -368,6 +368,23 @@ describe('rewriteCueTokens — pinned anchors', () => {
   })
 })
 
+describe('rewriteCueTokens — local references', () => {
+  it('leaves the local token in place on a cue write and an erase', () => {
+    expect(
+      rewriteCueTokens('John 15:1-16 Local block', highlightsOnly([cue(1, 4, 0, 4, 6)]), options),
+    ).toBe('John 15:1-16 nkjv Local block h1/4.0-4.6')
+    expect(
+      rewriteCueTokens('John 15:1-16 nkjv local h1/4.0-4.6', highlightsOnly([]), options),
+    ).toBe('John 15:1-16 nkjv local')
+  })
+
+  it('pins the translation after the book name of a whole-book local reference', () => {
+    expect(
+      rewriteCueTokens('John local', highlightsOnly([cue(1, 4, 0, 4, 6)]), options),
+    ).toBe('John nkjv local h1/15:4.0-15:4.6')
+  })
+})
+
 describe('rewriteCueTokens — relative references', () => {
   const anchor = (text: string) =>
     parseReference(text, { translationIds: options.translationIds })!

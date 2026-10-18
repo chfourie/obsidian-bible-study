@@ -121,12 +121,21 @@ describe('scanReferenceMatches relative references', () => {
         translation: null,
         display: null,
         pinnedAnchor: false,
+        local: false,
         invalidTokens: [],
         highlights: [],
         underlines: [],
         excerpt: [],
       },
     })
+  })
+
+  it('accepts local on a relative reference without touching its anchor', () => {
+    const matches = scanAfterAnchor('{John 15:4-9}', '{:5 local}')
+
+    expect(matches[0].parsed.local).toBe(false)
+    expect(matches[1].parsed.local).toBe(true)
+    expect(matches[1].parsed.invalidTokens).toEqual([])
   })
 
   it('resolves a chapter-named verse within the anchor book', () => {

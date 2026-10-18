@@ -534,3 +534,76 @@ describe('VaultReferenceIndex excluded folders', () => {
     expect(notified).toBe(2)
   })
 })
+
+describe('VaultReferenceIndex local references', () => {
+  const groupsIntersecting = (index: VaultReferenceIndex) =>
+    index.intersectingOccurrences(johnRef(15, 4))
+
+  it('drops a mention whose every intersecting reference is local', () => {
+    const index = new VaultReferenceIndex()
+    index.indexNote('Local.md', 'see {John 15:4 local} and {John 15 LOCAL}')
+    index.indexNote('Plain.md', 'see {John 15:4}')
+
+    expect(groupsIntersecting(index).map((group) => group.file)).toEqual([
+      'Plain.md',
+    ])
+  })
+
+  it('keeps a mention for its non-local references alone', () => {
+    const index = new VaultReferenceIndex()
+    index.indexNote('Mixed.md', '{John 15:4 local} then {John 15:1-8}')
+
+    const [group] = groupsIntersecting(index)
+
+    expect(group.occurrences).toEqual([
+      {
+        file: 'Mixed.md',
+        position: '{John 15:4 local} then '.length,
+        reference: johnRef(15, 1, 15, 8),
+        source: 'body',
+      },
+    ])
+  })
+
+  it('judges a relative reference apart from its local anchor', () => {
+    const index = new VaultReferenceIndex()
+    index.indexNote('Relative.md', '{John 15:1-8 local} and {:4}')
+
+    const [group] = groupsIntersecting(index)
+
+    expect(group.occurrences.map((occurrence) => occurrence.position)).toEqual([
+      '{John 15:1-8 local} and '.length,
+    ])
+  })
+
+  it('keeps the local references of an annotation and a cross-reference', () => {
+    const index = new VaultReferenceIndex()
+    index.indexNote('Annotation.md', '---\nref: John 1:1\n---\n{John 15:4 local}')
+    index.indexNote(
+      'Vine.md',
+      crossReferenceNote({ members: ['John 1:1'], body: '{John 15:4 local}' }),
+    )
+
+    expect(
+      groupsIntersecting(index).map((group) => [
+        group.file,
+        group.occurrences.length,
+      ]),
+    ).toEqual([
+      ['Annotation.md', 1],
+      ['Vine.md', 1],
+    ])
+  })
+
+  it('notifies when a re-index only marks a reference local', () => {
+    const index = new VaultReferenceIndex()
+    index.indexNote('Note.md', '{John 15:4}')
+    let notified = 0
+    index.onChanged(() => notified++)
+
+    index.indexNote('Note.md', '{John 15:4 local}')
+
+    expect(notified).toBe(1)
+    expect(groupsIntersecting(index)).toEqual([])
+  })
+})

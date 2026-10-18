@@ -14,6 +14,7 @@ import type { Occurrence } from './occurrence'
 
 export type ExtractedOccurrence = Omit<Occurrence, 'file'> & {
   translation: string | null
+  local: boolean
 }
 
 // What a cross-reference note declares (ADR 0015): its parseable members in
@@ -42,6 +43,7 @@ const frontmatterOccurrence = (
     reference: parsed.reference,
     source,
     translation: parsed.translation,
+    local: parsed.local,
   }
 }
 
@@ -74,6 +76,7 @@ const memberOccurrences = (members: readonly ParsedMember[]): ExtractedOccurrenc
             reference: parsed.reference,
             source: 'cross-reference-frontmatter' as const,
             translation: parsed.translation,
+            local: parsed.local,
           },
         ]
       : [],
@@ -102,6 +105,7 @@ export const extractNote = (
       reference: match.parsed.reference,
       source: 'body',
       translation: match.parsed.translation,
+      local: match.parsed.local,
     })
   }
   return {

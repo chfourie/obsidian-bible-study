@@ -35,8 +35,10 @@ export const isCrossReference = (group: Classified): boolean =>
 export const isMention = (group: Classified): boolean =>
   !isAnnotation(group) && !isCrossReference(group)
 
+type IndexedOccurrence = Occurrence & { local: boolean }
+
 type IndexedNote = {
-  occurrences: Occurrence[]
+  occurrences: IndexedOccurrence[]
   crossReference: CrossReferenceDeclaration | null
 }
 
@@ -49,13 +51,17 @@ const sameReference = (a: Reference, b: Reference): boolean =>
       range.endId === b.ranges[index].endId,
   )
 
-const sameOccurrences = (a: Occurrence[], b: Occurrence[]): boolean =>
+const sameOccurrences = (
+  a: IndexedOccurrence[],
+  b: IndexedOccurrence[],
+): boolean =>
   a.length === b.length &&
   a.every(
     (occurrence, index) =>
       occurrence.file === b[index].file &&
       occurrence.position === b[index].position &&
       occurrence.source === b[index].source &&
+      occurrence.local === b[index].local &&
       sameReference(occurrence.reference, b[index].reference),
   )
 
@@ -115,7 +121,13 @@ export class VaultReferenceIndex {
   indexNote(file: string, content: string): void {
     const extracted = extractNote(content)
     const occurrences = extracted.occurrences.map(
-      ({ position, reference, source }) => ({ position, reference, source, file }),
+      ({ position, reference, source, local }) => ({
+        position,
+        reference,
+        source,
+        local,
+        file,
+      }),
     )
     const previous = this.#notesByFile.get(file)
     // Notes declaring themselves in frontmatter always notify: a body-only
@@ -164,18 +176,26 @@ export class VaultReferenceIndex {
       const intersecting = note.occurrences.filter((occurrence) =>
         referencesIntersect(occurrence.reference, reference),
       )
-      if (intersecting.length === 0) continue
       // Classification is file-scoped: any frontmatter declaration makes the
       // file an annotation or cross-reference, even when only its body
       // intersects the query.
       const frontmatter = note.occurrences.find(
         (occurrence) => occurrence.source === 'annotation-frontmatter',
       )
-      const group: OccurrenceGroup = {
-        file: intersecting[0].file,
+      const classified: Classified = {
         annotationReference: frontmatter?.reference ?? null,
         crossReference: note.crossReference,
-        occurrences: intersecting,
+      }
+      // A `local` reference is kept out of the mentions as a note in an
+      // excluded folder is; an annotation or cross-reference keeps them all.
+      const surfacing = isMention(classified)
+        ? intersecting.filter((occurrence) => !occurrence.local)
+        : intersecting
+      if (surfacing.length === 0) continue
+      const group: OccurrenceGroup = {
+        file: surfacing[0].file,
+        ...classified,
+        occurrences: surfacing.map(({ local: _local, ...occurrence }) => occurrence),
       }
       if (!this.#isExcludedMention(group)) groups.push(group)
     }

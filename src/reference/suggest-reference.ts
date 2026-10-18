@@ -6,6 +6,7 @@ import {
 import {
   ANCHOR_OPTION,
   DISPLAY_MODES,
+  LOCAL_OPTION,
   isVerseSpecLike,
   matchBook,
   takeVerseSpecTokens,
@@ -42,9 +43,11 @@ const optionSuggestions = (
     used.includes(id.toLowerCase()),
   )
   const anchorUsed = used.includes(ANCHOR_OPTION)
+  const localUsed = used.includes(LOCAL_OPTION)
   const candidates = [
     ...(displayUsed ? [] : DISPLAY_MODES),
     ...(pinnable && !anchorUsed ? [ANCHOR_OPTION] : []),
+    ...(localUsed ? [] : [LOCAL_OPTION]),
     ...(translationUsed ? [] : translationIds),
   ]
   const prefix = current.text.toLowerCase()
