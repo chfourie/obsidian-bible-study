@@ -64,22 +64,33 @@ const visibleUntouched = <T extends Span>(
     (span) => visible(span, visibleRanges) && !touched(span, selections),
   )
 
+// A rendered reference is one step for the cursor, so only the edit-source
+// control or typing the token itself stands a selection end between the braces.
+const standsInside = (span: Span, position: number): boolean =>
+  position > span.start && position < span.end
+
+const sourceShowing = (span: Span, selections: readonly DocRange[]): boolean =>
+  selections.some(
+    ({ from, to }) => standsInside(span, from) || standsInside(span, to),
+  )
+
 const referenceSpecs = (
   doc: string,
   visibleRanges: readonly DocRange[],
   selections: readonly DocRange[],
   context: RenderContext,
 ): ReferenceDecorationSpec[] =>
-  visibleUntouched(
-    scanReferenceMatches(doc, { translationIds: context.knownTranslationIds }),
-    visibleRanges,
-    selections,
-  ).map((match) => ({
-    kind: 'reference',
-    start: match.start,
-    end: match.end,
-    model: modelFromParsed(match.parsed, context, match.relativeSpec),
-  }))
+  scanReferenceMatches(doc, { translationIds: context.knownTranslationIds })
+    .filter(
+      (match) =>
+        visible(match, visibleRanges) && !sourceShowing(match, selections),
+    )
+    .map((match) => ({
+      kind: 'reference',
+      start: match.start,
+      end: match.end,
+      model: modelFromParsed(match.parsed, context, match.relativeSpec),
+    }))
 
 const christQuoteSpecs = (
   doc: string,

@@ -2182,3 +2182,130 @@ describe('renderReference Passage Editing surface', () => {
     uninstallHumilityBook()
   })
 })
+
+describe('renderReference edit-source control', () => {
+  const CONTROL = '.scripture-study-source-edit'
+  const withSourceControl = (deps: ReferenceRenderDeps) => {
+    const editSource = vi.fn()
+    return { deps: { ...deps, editSource }, editSource }
+  }
+  const humilityParagraph: Passage = {
+    status: 'ok',
+    attribution: null,
+    verses: [
+      {
+        verseId: makeVerseId(HUMILITY_BOOK, 1, 2),
+        segments: [{ text: 'The second paragraph.', redLetter: false }],
+      },
+    ],
+  }
+
+  it('stands a control in the chip that asks for the source and leaves the reader shut', async () => {
+    const { parent, deps, openReference } = setup()
+    const sourced = withSourceControl(deps)
+
+    await renderReference(parent, model('John 15:4'), sourced.deps)
+
+    const control = parent.querySelector<HTMLElement>(CONTROL)
+    expect(control?.parentElement?.classList).toContain('scripture-study-chip')
+    expect(control?.getAttribute('role')).toBe('button')
+    expect(control?.getAttribute('aria-label')).toBe('Edit reference text')
+    control?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    expect(sourced.editSource).toHaveBeenCalledTimes(1)
+    expect(openReference).not.toHaveBeenCalled()
+  })
+
+  it('answers Enter and Space as a button does', async () => {
+    const { parent, deps, openReference } = setup()
+    const sourced = withSourceControl(deps)
+
+    await renderReference(parent, model('John 15:4'), sourced.deps)
+
+    const control = parent.querySelector<HTMLElement>(CONTROL)
+    for (const key of ['Enter', ' ']) {
+      control?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+    }
+    expect(sourced.editSource).toHaveBeenCalledTimes(2)
+    expect(openReference).not.toHaveBeenCalled()
+  })
+
+  it('stands no control where the source cannot be shown', async () => {
+    const { parent, deps } = setup()
+
+    await renderReference(parent, model('John 15:4'), deps)
+    await renderReference(parent, model('John 15:4 block'), deps)
+
+    expect(parent.querySelector(CONTROL)).toBeNull()
+  })
+
+  it('stands in a displayed passage’s chip ahead of the Passage Editing control', async () => {
+    const { parent, deps } = setup()
+    const sourced = withSourceControl({ ...deps, editHighlights: vi.fn() })
+
+    await renderReference(parent, model('John 15:4 block'), sourced.deps)
+
+    const chip = parent.querySelector('.scripture-study-chip')
+    expect([...(chip?.children ?? [])].slice(-2).map((child) => child.className)).toEqual([
+      'scripture-study-source-edit',
+      'scripture-study-passage-edit',
+    ])
+  })
+
+  it('stands on a relative reference’s chip and an inline passage’s', async () => {
+    const { parent, deps } = setup()
+    const sourced = withSourceControl(deps)
+
+    await renderReference(parent, model('John 15:4 inline'), sourced.deps)
+
+    expect(
+      parent.querySelector(CONTROL)?.parentElement?.classList,
+    ).toContain('scripture-study-chip')
+  })
+
+  it('stands at the end of a Book block’s citation line, ahead of the Passage Editing control, through a redraw', async () => {
+    installHumilityBook()
+    const { parent, deps } = setup(humilityParagraph)
+    type Surface = Parameters<NonNullable<ReferenceRenderDeps['editHighlights']>>[2]
+    let surface: Surface | null = null
+    const sourced = withSourceControl({
+      ...deps,
+      editHighlights: (_host, _context, lent) => {
+        surface = lent
+      },
+    })
+    const citationTail = (): string[] =>
+      [...(parent.querySelector('.scripture-study-attribution-nav')?.children ?? [])].map(
+        (child) => child.className,
+      )
+
+    await renderReference(parent, model('Humility 1:2 block'), sourced.deps)
+    expect(citationTail()).toEqual([
+      'scripture-study-source-edit',
+      'scripture-study-passage-edit',
+    ])
+
+    surface!.render({ elision: false })
+    expect(citationTail()).toEqual([
+      'scripture-study-source-edit',
+      'scripture-study-passage-edit',
+    ])
+    parent
+      .querySelector<HTMLElement>(CONTROL)
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    expect(sourced.editSource).toHaveBeenCalledTimes(1)
+    expect(sourced.deps.openReference).not.toHaveBeenCalled()
+    uninstallHumilityBook()
+  })
+
+  it('stays on a Book block whose passage cannot be shown', async () => {
+    installHumilityBook()
+    const { parent, deps } = setup({ status: 'unavailable' })
+    const sourced = withSourceControl(deps)
+
+    await renderReference(parent, model('Humility 1:2 block'), sourced.deps)
+
+    expect(parent.querySelectorAll(CONTROL)).toHaveLength(1)
+    expect(parent.querySelector('.scripture-study-attribution-nav')).toBeNull()
+    uninstallHumilityBook()
+  })
+})

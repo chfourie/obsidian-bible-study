@@ -470,14 +470,17 @@ body {
   --ss-ul-swatch: var(--ss-ul-5);
 }
 
-/* Passage Editing (CONTEXT.md): the control at the chip's end always shows. */
-.scripture-study-passage-edit {
+/* Passage Editing (CONTEXT.md): the control at the chip's end always shows,
+   as does the edit-source control before it, which shows the reference's text. */
+.scripture-study-passage-edit,
+.scripture-study-source-edit {
   display: inline-flex;
   align-items: center;
   cursor: pointer;
 }
 
-.scripture-study-passage-edit svg {
+.scripture-study-passage-edit svg,
+.scripture-study-source-edit svg {
   width: 0.85em;
   height: 0.85em;
 }

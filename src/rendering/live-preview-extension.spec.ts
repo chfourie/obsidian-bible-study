@@ -1,6 +1,7 @@
-import { EditorState } from '@codemirror/state'
+import { EditorSelection, EditorState } from '@codemirror/state'
 import {
   EditorView,
+  runScopeHandlers,
   type DecorationSet,
   type ViewPlugin,
 } from '@codemirror/view'
@@ -126,6 +127,126 @@ describe('editor mode switching', () => {
 
     view.dispatch({ effects: setLivePreview.of(true) })
     expect(decorationCount()).toBe(1)
+  })
+})
+
+describe('a rendered reference in Live Preview', () => {
+  const SOURCE_CONTROL = '.scripture-study-source-edit'
+  const doc = 'Abide: {John 15:4} here'
+  const cursorAt = (position: number): void =>
+    view.dispatch({ selection: { anchor: position } })
+  const rendered = (content: HTMLElement): number =>
+    content.querySelectorAll('.scripture-study-reference').length
+
+  it('stays rendered as the cursor comes up against it from either side', () => {
+    const content = editorOver(doc)
+
+    cursorAt(7)
+    expect(rendered(content)).toBe(1)
+    cursorAt(18)
+    expect(rendered(content)).toBe(1)
+  })
+
+  it('is one step for the cursor in either direction', () => {
+    editorOver(doc)
+
+    expect(view.moveByChar(EditorSelection.cursor(18), false).head).toBe(7)
+    expect(view.moveByChar(EditorSelection.cursor(7), true).head).toBe(18)
+  })
+
+  it('shows its source with the cursor before the closing brace once its edit-source control is pressed', () => {
+    const content = editorOver(doc)
+
+    content
+      .querySelector<HTMLElement>(SOURCE_CONTROL)
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+
+    expect(view.state.selection.main.head).toBe(17)
+    expect(rendered(content)).toBe(0)
+    expect(content.textContent).toContain('{John 15:4}')
+    expect(deps.openReference).not.toHaveBeenCalled()
+  })
+
+  it('lets the cursor step through the source while it shows', () => {
+    editorOver(doc)
+    cursorAt(17)
+
+    expect(view.moveByChar(EditorSelection.cursor(17), false).head).toBe(16)
+  })
+
+  it('renders again once the cursor leaves the token', () => {
+    const content = editorOver(doc)
+    cursorAt(17)
+    expect(rendered(content)).toBe(0)
+
+    cursorAt(18)
+
+    expect(rendered(content)).toBe(1)
+  })
+
+  it('shows the source of the occurrence pressed, not its twin', () => {
+    const content = editorOver('{John 15:4} and {John 15:4}')
+
+    content
+      .querySelectorAll<HTMLElement>(SOURCE_CONTROL)[1]
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }))
+
+    expect(view.state.selection.main.head).toBe(26)
+    expect(rendered(content)).toBe(1)
+  })
+
+  const press = (key: string): boolean =>
+    runScopeHandlers(view, new KeyboardEvent('keydown', { key }), 'editor')
+
+  it('steps into the source on Backspace from just after it, deleting nothing', () => {
+    const content = editorOver(doc)
+    cursorAt(18)
+
+    expect(press('Backspace')).toBe(true)
+
+    expect(view.state.selection.main.head).toBe(17)
+    expect(view.state.doc.toString()).toBe(doc)
+    expect(rendered(content)).toBe(0)
+  })
+
+  it('steps into the source on Delete from just before it, deleting nothing', () => {
+    const content = editorOver(doc)
+    cursorAt(7)
+
+    expect(press('Delete')).toBe(true)
+
+    expect(view.state.selection.main.head).toBe(8)
+    expect(view.state.doc.toString()).toBe(doc)
+    expect(rendered(content)).toBe(0)
+  })
+
+  it('leaves Backspace and Delete to the editor anywhere else', () => {
+    editorOver(doc)
+
+    cursorAt(7)
+    expect(press('Backspace')).toBe(false)
+    cursorAt(18)
+    expect(press('Delete')).toBe(false)
+    cursorAt(21)
+    expect(press('Backspace')).toBe(false)
+    view.dispatch({ selection: { anchor: 3, head: 18 } })
+    expect(press('Backspace')).toBe(false)
+    cursorAt(17)
+    expect(press('Backspace')).toBe(false)
+  })
+
+  it('keeps a reference being typed as text until the cursor leaves its braces', () => {
+    const content = editorOver('Abide: {} here')
+    cursorAt(8)
+
+    view.dispatch({
+      changes: { from: 8, insert: 'John 15:4' },
+      selection: { anchor: 17 },
+    })
+    expect(rendered(content)).toBe(0)
+
+    cursorAt(18)
+    expect(rendered(content)).toBe(1)
   })
 })
 

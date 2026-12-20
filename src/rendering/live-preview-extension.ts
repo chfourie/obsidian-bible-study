@@ -1,7 +1,15 @@
-import { StateEffect, type Extension, type Range } from '@codemirror/state'
+import {
+  Prec,
+  RangeSet,
+  RangeValue,
+  StateEffect,
+  type Extension,
+  type Range,
+} from '@codemirror/state'
 import {
   Decoration,
   EditorView,
+  keymap,
   ViewPlugin,
   WidgetType,
   type DecorationSet,
@@ -32,6 +40,51 @@ const RED_LETTER_DECORATION = Decoration.mark({ class: RED_LETTER_CLASS })
 const ELISION_DECORATION = Decoration.mark({ class: ELISION_CLASS })
 
 const HIDDEN_PREFIX = Decoration.replace({})
+
+class RenderedReference extends RangeValue {}
+
+const RENDERED_REFERENCE = new RenderedReference()
+
+const NO_RENDERED_REFERENCES = RangeSet.of<RenderedReference>([])
+
+type LiveDecorations = {
+  decorations: DecorationSet
+  renderedReferences: RangeSet<RenderedReference>
+}
+
+const NO_DECORATIONS: LiveDecorations = {
+  decorations: Decoration.none,
+  renderedReferences: NO_RENDERED_REFERENCES,
+}
+
+// Where a delete key pressed against a rendered reference puts the cursor
+// instead: just inside the brace it was pressed against, so the source shows
+// and the next press takes one character, not the whole token.
+const positionInsideReference = (
+  references: RangeSet<RenderedReference>,
+  cursor: number,
+  pressedAgainst: 'end' | 'start',
+): number | null => {
+  const inside: number[] = []
+  references.between(cursor, cursor, (from, to) => {
+    if (pressedAgainst === 'end' && to === cursor) inside.push(to - 1)
+    if (pressedAgainst === 'start' && from === cursor) inside.push(from + 1)
+  })
+  return inside[0] ?? null
+}
+
+const stepIntoReference = (
+  view: EditorView,
+  references: RangeSet<RenderedReference>,
+  pressedAgainst: 'end' | 'start',
+): boolean => {
+  const { main, ranges } = view.state.selection
+  if (ranges.length !== 1 || !main.empty) return false
+  const inside = positionInsideReference(references, main.head, pressedAgainst)
+  if (inside === null) return false
+  view.dispatch({ selection: { anchor: inside }, scrollIntoView: true })
+  return true
+}
 
 export const renderContextChangedEffect = StateEffect.define<null>()
 
@@ -122,9 +175,13 @@ export class ReferenceWidget extends WidgetType {
 
   #renderDeps(view: EditorView, holder: HTMLElement): ReferenceRenderDeps {
     const editing = this.editing
-    if (editing === null) return this.deps
-    return {
+    const deps: ReferenceRenderDeps = {
       ...this.deps,
+      editSource: () => this.#showSource(view, holder),
+    }
+    if (editing === null) return deps
+    return {
+      ...deps,
       editHighlights: (host, context, surface) => {
         this.#detachEditing?.()
         this.#detachEditing = editing.attach(
@@ -136,6 +193,18 @@ export class ReferenceWidget extends WidgetType {
         )
       },
     }
+  }
+
+  // The source shows while the cursor stands between the braces, so the
+  // cursor goes before the closing one, where an option token is typed.
+  #showSource(view: EditorView, holder: HTMLElement): void {
+    const start = tokenStart(view, holder, this.source)
+    if (start === null) return
+    view.dispatch({
+      selection: { anchor: start + this.source.length - 1 },
+      scrollIntoView: true,
+    })
+    view.focus()
   }
 
   // The DOM may be drawn again for the same widget; only the first drawing
@@ -230,8 +299,8 @@ export const createLivePreviewExtension = (
   const buildDecorations = (
     view: EditorView,
     resume: PassageEditingResumeTarget | null,
-  ): DecorationSet => {
-    if (!view.state.field(editorLivePreviewField)) return Decoration.none
+  ): LiveDecorations => {
+    if (!view.state.field(editorLivePreviewField)) return NO_DECORATIONS
     const selections = view.state.selection.ranges.map((range) => ({
       from: range.from,
       to: range.to,
@@ -281,15 +350,26 @@ export const createLivePreviewExtension = (
     )
     // Quote and Page Break ranges follow the reference ranges, so the
     // concatenation is not in offset order; let the set sort it.
-    return Decoration.set(specs.flatMap(decorate), true)
+    return {
+      decorations: Decoration.set(specs.flatMap(decorate), true),
+      renderedReferences: RangeSet.of(
+        specs
+          .filter((spec) => spec.kind === 'reference')
+          .map((spec) => RENDERED_REFERENCE.range(spec.start, spec.end)),
+      ),
+    }
   }
 
   return ViewPlugin.fromClass(
     class {
-      decorations: DecorationSet
+      live: LiveDecorations
 
       constructor(view: EditorView) {
-        this.decorations = buildDecorations(view, null)
+        this.live = buildDecorations(view, null)
+      }
+
+      get decorations(): DecorationSet {
+        return this.live.decorations
       }
 
       update(update: ViewUpdate): void {
@@ -300,13 +380,38 @@ export const createLivePreviewExtension = (
           livePreviewToggled(update) ||
           hasRenderContextChange(update)
         ) {
-          this.decorations = buildDecorations(
+          this.live = buildDecorations(
             update.view,
             passageEditingResumeTarget(update),
           )
         }
       }
     },
-    { decorations: (value) => value.decorations },
+    {
+      decorations: (value) => value.decorations,
+      // A rendered reference is one step for the cursor, and a selection
+      // spanning it deletes it whole; its source shows only when asked for —
+      // by its edit-source control, or by a delete key pressed against it —
+      // never by walking into it.
+      provide: (plugin) => {
+        const rendered = (view: EditorView): RangeSet<RenderedReference> =>
+          view.plugin(plugin)?.live.renderedReferences ?? NO_RENDERED_REFERENCES
+        return [
+          EditorView.atomicRanges.of(rendered),
+          Prec.high(
+            keymap.of([
+              {
+                key: 'Backspace',
+                run: (view) => stepIntoReference(view, rendered(view), 'end'),
+              },
+              {
+                key: 'Delete',
+                run: (view) => stepIntoReference(view, rendered(view), 'start'),
+              },
+            ]),
+          ),
+        ]
+      },
+    },
   )
 }

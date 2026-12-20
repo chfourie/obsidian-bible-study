@@ -99,12 +99,18 @@ describe('liveDecorationSpecs', () => {
     expect(specsFor(doc, [], [{ from: 3, to: doc.length }])).toEqual([])
   })
 
-  it('collapses to source when the cursor enters the range', () => {
+  it('leaves the source showing while the cursor stands between the braces', () => {
     const doc = 'Abide: {John 15:4} here'
 
-    expect(specsFor(doc, [{ from: 9, to: 9 }])).toEqual([])
-    expect(specsFor(doc, [{ from: 7, to: 7 }])).toEqual([])
-    expect(specsFor(doc, [{ from: 18, to: 18 }])).toEqual([])
+    expect(specsFor(doc, [{ from: 8, to: 8 }])).toEqual([])
+    expect(specsFor(doc, [{ from: 17, to: 17 }])).toEqual([])
+  })
+
+  it('stays rendered with the cursor against either brace from outside', () => {
+    const doc = 'Abide: {John 15:4} here'
+
+    expect(specsFor(doc, [{ from: 7, to: 7 }])).toHaveLength(1)
+    expect(specsFor(doc, [{ from: 18, to: 18 }])).toHaveLength(1)
   })
 
   it('keeps the decoration when the cursor sits outside the range', () => {
@@ -114,10 +120,27 @@ describe('liveDecorationSpecs', () => {
     expect(specsFor(doc, [{ from: 20, to: 20 }])).toHaveLength(1)
   })
 
-  it('collapses when a selection spans across the range', () => {
+  it('stays rendered under a selection that spans the whole token', () => {
     const doc = 'Abide: {John 15:4} here'
 
-    expect(specsFor(doc, [{ from: 2, to: 21 }])).toEqual([])
+    expect(specsFor(doc, [{ from: 2, to: 21 }])).toHaveLength(1)
+    expect(specsFor(doc, [{ from: 7, to: 18 }])).toHaveLength(1)
+  })
+
+  it('leaves the source showing while a selection ends between the braces', () => {
+    const doc = 'Abide: {John 15:4} here'
+
+    expect(specsFor(doc, [{ from: 2, to: 12 }])).toEqual([])
+    expect(specsFor(doc, [{ from: 12, to: 21 }])).toEqual([])
+  })
+
+  it('shows the source of only the reference the cursor stands in', () => {
+    const doc = '{John 15:4}{John 15:9}'
+
+    const specs = specsFor(doc, [{ from: 5, to: 5 }])
+
+    expect(specs.map((spec) => spec.model.referenceText)).toEqual(['John 15:9'])
+    expect(specsFor(doc, [{ from: 11, to: 11 }])).toHaveLength(2)
   })
 
   it('labels a relative reference with its typed spec and resolves its tooltip', () => {

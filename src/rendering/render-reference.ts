@@ -63,6 +63,9 @@ export type ReferenceRenderDeps = {
   intersections?: NoteIntersectionSource
   firstRun?: FirstRunInstallDeps
   editHighlights?: HighlightEditAttach
+  // Present only in Live Preview, where a rendered reference stands over its
+  // own token: puts the cursor in the token so its text shows for editing.
+  editSource?: () => void
 }
 
 const activateAsButton = (
@@ -75,6 +78,24 @@ const activateAsButton = (
     event.preventDefault()
     action(event)
   })
+}
+
+// The control sits inside the chip or the citation line, whose own activation
+// opens the reader.
+const createSourceControl = (
+  parent: HTMLElement,
+  editSource: () => void,
+): HTMLElement => {
+  const control = parent.createSpan({
+    cls: 'scripture-study-source-edit',
+    attr: { role: 'button', tabindex: 0, 'aria-label': 'Edit reference text' },
+  })
+  setIcon(control, 'code')
+  activateAsButton(control, (event) => {
+    event.stopPropagation()
+    editSource()
+  })
+  return control
 }
 
 const renderChip = (
@@ -107,6 +128,7 @@ const renderChip = (
   }
   const icon = chip.createSpan({ cls: 'scripture-study-chip-icon' })
   setIcon(icon, model.book === null ? 'book-open' : 'book-marked')
+  if (deps.editSource) createSourceControl(chip, deps.editSource)
   activateAsButton(chip, (event) =>
     deps.openReference(model, { newPane: opensInNewPane(event) }),
   )
@@ -132,6 +154,9 @@ const createPassageEditingControl = (host: HTMLElement): HTMLElement => {
 // when the passage has no chip — a Book block's — since that line is where
 // the Passage Editing control stands.
 type PassageRenderer = (host: HTMLElement, view: PassageView) => HTMLElement | null
+
+// Draws a Book block's citation line, or nothing where the view has none.
+type CitationRenderer = (host: HTMLElement, view: PassageView) => HTMLElement | null
 
 // The in-note intersection surface (spec §5): a count indicator beside the
 // rendered reference that expands to the intersecting notes, annotations
@@ -433,21 +458,17 @@ const mountPassage = async (
   deps: ReferenceRenderDeps,
   renderPassage: PassageRenderer,
   chip: HTMLElement | null,
+  citation: CitationRenderer | null,
 ): Promise<void> => {
   if (exceedsDisplayVerseLimit(model.reference)) {
     host.empty()
     renderTooLong(host)
-    if (model.display === 'block' && model.book !== null) {
-      renderNavigableAttribution(
-        host,
-        {
-          entries: [],
-          attribution: model.book.attribution,
-          fallbackNotice: null,
-        },
-        model,
-        deps,
-      )
+    if (citation !== null && model.book !== null) {
+      citation(host, {
+        entries: [],
+        attribution: model.book.attribution,
+        fallbackNotice: null,
+      })
     }
     return
   }
@@ -462,15 +483,15 @@ const mountPassage = async (
   host.removeClass('scripture-study-loading')
   if (passage.status !== 'ok' || passage.verses.length === 0) {
     renderUnavailable(host, model, deps, () => {
-      void mountPassage(host, model, deps, renderPassage, chip)
+      void mountPassage(host, model, deps, renderPassage, chip, citation)
     })
     return
   }
-  const citation = renderPassage(host, buildPassageView(model, passage))
+  const drawnCitation = renderPassage(host, buildPassageView(model, passage))
   if (!deps.editHighlights || !highlightsEditable(passage)) return
   const control = createPassageEditingControl(host)
-  const placeControl = (drawnCitation: HTMLElement | null): void => {
-    const slot = chip ?? drawnCitation
+  const placeControl = (citationLine: HTMLElement | null): void => {
+    const slot = chip ?? citationLine
     if (slot === null) control.remove()
     else slot.appendChild(control)
   }
@@ -478,7 +499,7 @@ const mountPassage = async (
     host.empty()
     placeControl(renderPassage(host, buildPassageView(model, passage, options)))
   }
-  placeControl(citation)
+  placeControl(drawnCitation)
   deps.editHighlights(
     host,
     {
@@ -504,24 +525,27 @@ const renderAttribution = (host: HTMLElement, view: PassageView): void => {
 
 // A book block has no chip (spec ticket #79): the citation line is the sole
 // nav target, styled the same but wired with the chip's own click/keyboard
-// activation and new-pane modifier handling.
-const renderNavigableAttribution = (
-  host: HTMLElement,
-  view: PassageView,
-  model: ReferenceRenderModel,
-  deps: ReferenceRenderDeps,
-): HTMLElement | null => {
-  if (view.attribution === null) return null
-  const attribution = host.createDiv({
-    cls: 'scripture-study-attribution scripture-study-attribution-nav',
-    text: view.attribution,
-    attr: { role: 'button', tabindex: 0 },
-  })
-  activateAsButton(attribution, (event) =>
-    deps.openReference(model, { newPane: opensInNewPane(event) }),
-  )
-  return attribution
-}
+// activation and new-pane modifier handling. The edit-source control, made once
+// for the block, is stood at the line's end each time the line is drawn.
+const navigableCitation =
+  (
+    model: ReferenceRenderModel,
+    deps: ReferenceRenderDeps,
+    sourceControl: HTMLElement | null,
+  ): CitationRenderer =>
+  (host, view) => {
+    if (view.attribution === null) return null
+    const attribution = host.createDiv({
+      cls: 'scripture-study-attribution scripture-study-attribution-nav',
+      text: view.attribution,
+      attr: { role: 'button', tabindex: 0 },
+    })
+    activateAsButton(attribution, (event) =>
+      deps.openReference(model, { newPane: opensInNewPane(event) }),
+    )
+    if (sourceControl !== null) attribution.appendChild(sourceControl)
+    return attribution
+  }
 
 // The walk over what a passage prints, once for every shape: a renderer says
 // only how it draws an ellipsis and how it draws a verse block after the
@@ -561,14 +585,14 @@ const bookParagraph = (host: HTMLElement): HTMLElement =>
   host.createDiv({ cls: 'scripture-study-book-paragraph' })
 
 const renderBookParagraphs =
-  (model: ReferenceRenderModel, deps: ReferenceRenderDeps): PassageRenderer =>
+  (citation: CitationRenderer): PassageRenderer =>
   (host, view) => {
     renderFallbackNotice(host, view)
     drawEntries(view, {
       ellipsis: () => renderEllipsis(bookParagraph(host)),
       verse: (block) => renderSegments(bookParagraph(host), block),
     })
-    return renderNavigableAttribution(host, view, model, deps)
+    return citation(host, view)
   }
 
 const joinBlocks = (
@@ -584,7 +608,7 @@ const joinBlocks = (
 // flow together rather than one to a line, each keeping whatever breaks its
 // own `lines` channel asks for; a stanza blank inside an atom opens a new run.
 const renderBookProse =
-  (model: ReferenceRenderModel, deps: ReferenceRenderDeps): PassageRenderer =>
+  (citation: CitationRenderer): PassageRenderer =>
   (host, view) => {
     renderFallbackNotice(host, view)
     let prose = bookParagraph(host)
@@ -598,7 +622,7 @@ const renderBookProse =
         renderSegments(prose, block)
       },
     })
-    return renderNavigableAttribution(host, view, model, deps)
+    return citation(host, view)
   }
 
 // Inline has no runs to open: a stanza blank is a blank line in the quote.
@@ -646,14 +670,23 @@ const renderBlock = (
   const host = inline
     ? block.createSpan({ cls: 'scripture-study-passage' })
     : block.createDiv({ cls: 'scripture-study-passage' })
+  // Until a citation line is drawn — a passage that cannot be shown draws
+  // none — a Book block's edit-source control stands at the block's end.
+  const citation = isBookBlock
+    ? navigableCitation(
+        model,
+        deps,
+        deps.editSource ? createSourceControl(block, deps.editSource) : null,
+      )
+    : null
   const renderPassage = inline
     ? renderVerseRun
-    : model.book === null
+    : citation === null
       ? renderVerseLines
-      : bookAtomKind(model.book) === 'verse'
-        ? renderBookProse(model, deps)
-        : renderBookParagraphs(model, deps)
-  const mounted = mountPassage(host, model, deps, renderPassage, chip)
+      : model.book !== null && bookAtomKind(model.book) === 'verse'
+        ? renderBookProse(citation)
+        : renderBookParagraphs(citation)
+  const mounted = mountPassage(host, model, deps, renderPassage, chip, citation)
   if (deps.intersections) {
     renderIntersections(block, model, deps.intersections, sourcePath)
   }
